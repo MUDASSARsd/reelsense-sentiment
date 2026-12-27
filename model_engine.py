@@ -54,6 +54,7 @@ class NumpyBiLSTMModel:
         dense_bias: np.ndarray,
         merge_mode: str = "concat",
         activation: str = "sigmoid",
+        mask_zero: bool = False,
         architecture: dict[str, Any] | None = None,
     ) -> None:
         self.embedding = embedding_weights.astype(np.float32)
@@ -71,6 +72,7 @@ class NumpyBiLSTMModel:
         self.dense_bias = dense_bias.astype(np.float32)
         self.merge_mode = merge_mode
         self.activation = activation
+        self.mask_zero = mask_zero
         self.architecture = architecture or {}
 
     @staticmethod
@@ -80,8 +82,9 @@ class NumpyBiLSTMModel:
         recurrent_kernel: np.ndarray,
         bias: np.ndarray,
         reverse: bool = False,
+        mask: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Vectorized batch LSTM matching Keras gate ordering [i, f, c, o]."""
+        """Vectorized batch LSTM matching Keras gate ordering [i, f, c, o] and optional masking."""
         batch_size, seq_len, _ = x.shape
         units = recurrent_kernel.shape[0]
 
@@ -98,8 +101,15 @@ class NumpyBiLSTMModel:
             f = _sigmoid(gates[:, units : 2 * units])
             g = np.tanh(gates[:, 2 * units : 3 * units])
             o = _sigmoid(gates[:, 3 * units :])
-            c = f * c + i * g
-            h = o * np.tanh(c)
+            new_c = f * c + i * g
+            new_h = o * np.tanh(new_c)
+            if mask is not None:
+                m = mask[:, t : t + 1]
+                c = np.where(m, new_c, c)
+                h = np.where(m, new_h, h)
+            else:
+                c = new_c
+                h = new_h
 
         return h
 
@@ -110,10 +120,11 @@ class NumpyBiLSTMModel:
 
         vocab_size = self.embedding.shape[0]
         seqs = np.clip(seqs, 0, vocab_size - 1)
+        mask = (seqs != 0) if self.mask_zero else None
 
         emb = self.embedding[seqs]  # (batch, seq_len, emb_dim)
-        h_fwd = self._run_lstm(emb, *self.fwd, reverse=False)
-        h_bwd = self._run_lstm(emb, *self.bwd, reverse=True)
+        h_fwd = self._run_lstm(emb, *self.fwd, reverse=False, mask=mask)
+        h_bwd = self._run_lstm(emb, *self.bwd, reverse=True, mask=mask)
 
         if self.merge_mode == "concat":
             h = np.concatenate([h_fwd, h_bwd], axis=-1)
@@ -151,18 +162,31 @@ class NumpyBiLSTMModel:
             config = json.loads(zf.read("config.json").decode("utf-8"))
             weights_bytes = zf.read("model.weights.h5")
 
-        # Validate expected Sequential layers
+        # Validate expected Sequential layers (SpatialDropout1D/Dropout are identity at inference)
         layers = config.get("config", {}).get("layers", [])
+        input_max_len: int | None = None
+        for layer in layers:
+            if layer.get("class_name") == "InputLayer":
+                bshape = layer.get("config", {}).get("batch_shape") or layer.get("config", {}).get(
+                    "batch_input_shape"
+                )
+                if isinstance(bshape, list) and len(bshape) >= 2 and isinstance(bshape[1], int):
+                    input_max_len = bshape[1]
+                break
+
         meaningful_layers = [
             layer
             for layer in layers
-            if layer.get("class_name") not in ("InputLayer", "Dropout")
+            if layer.get("class_name") not in ("InputLayer", "Dropout", "SpatialDropout1D")
         ]
         class_names = [layer.get("class_name") for layer in meaningful_layers]
         if class_names != ["Embedding", "Bidirectional", "Dense"]:
             raise ValueError(
                 f"NumPy engine expects [Embedding, Bidirectional, Dense], got {class_names}"
             )
+
+        emb_cfg = meaningful_layers[0].get("config", {})
+        mask_zero = bool(emb_cfg.get("mask_zero", False))
 
         bi_cfg = meaningful_layers[1].get("config", {})
         merge_mode = bi_cfg.get("merge_mode", "concat")
@@ -197,6 +221,8 @@ class NumpyBiLSTMModel:
             "embedding_dim": int(emb_w.shape[1]),
             "lstm_units": int(fwd_rk.shape[0]),
             "merge_mode": merge_mode,
+            "mask_zero": mask_zero,
+            "max_len": input_max_len,
             "dense_units": int(dense_k.shape[1]),
             "dense_activation": dense_activation,
             "total_params": int(
@@ -224,6 +250,7 @@ class NumpyBiLSTMModel:
             dense_bias=dense_b,
             merge_mode=merge_mode,
             activation=dense_activation,
+            mask_zero=mask_zero,
             architecture=architecture,
         )
 

@@ -98,6 +98,16 @@ Your `Untitled8.ipynb` currently contains a hardcoded Kaggle API token in cell 3
 
 ---
 
+## Upgrading to Model v2 (Fixes Short Reviews & Negation)
+
+The backend already supports **`mask_zero=True`**, **`SpatialDropout1D`**, dynamic vocabulary sizes, and optional **`model_metadata.json`** telemetry.
+
+1. Open [train_bilstm_v2.ipynb](train_bilstm_v2.ipynb) in Google Colab (**Runtime → Change runtime type → T4 GPU**) and click **Run all**.
+2. Replace `sentiment_lstm_model.keras` and `tokenizer.pkl` in this repo with the 3 downloaded files (and add `model_metadata.json`).
+3. Commit and push to `main` — Render redeploys automatically and the UI updates its accuracy, vocab cap, and parameter count automatically.
+
+---
+
 ## API Endpoints
 
 | Method | Path | Description |

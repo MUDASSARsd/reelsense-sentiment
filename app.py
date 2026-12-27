@@ -9,6 +9,7 @@ Designed for single-service deployment on Render (free tier friendly):
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from contextlib import asynccontextmanager
@@ -30,9 +31,20 @@ STATIC_DIR = BASE_DIR / "static"
 
 MODEL_PATH = Path(os.getenv("MODEL_PATH", str(BASE_DIR / "sentiment_lstm_model.keras")))
 TOKENIZER_PATH = Path(os.getenv("TOKENIZER_PATH", str(BASE_DIR / "tokenizer.pkl")))
+METADATA_PATH = Path(os.getenv("METADATA_PATH", str(BASE_DIR / "model_metadata.json")))
 MODEL_URL = os.getenv("MODEL_URL", "").strip() or None
 MAX_LEN = int(os.getenv("MAX_LEN", "200"))
 MAX_WORDS = int(os.getenv("MAX_WORDS", "5000"))
+
+DEFAULT_TRAINING_METRICS = {
+    "version": "v1",
+    "epochs": 5,
+    "batch_size": 64,
+    "val_accuracy": 0.8743,
+    "val_loss": 0.3278,
+    "train_split": 40000,
+    "test_split": 10000,
+}
 
 SAMPLE_REVIEWS = [
     {
@@ -72,12 +84,14 @@ SAMPLE_REVIEWS = [
 
 tokenizer: SentimentTokenizer | None = None
 tokenizer_error: str | None = None
+training_metrics: dict[str, Any] = dict(DEFAULT_TRAINING_METRICS)
+active_max_len: int = MAX_LEN
 model_manager = SentimentModelManager(model_path=MODEL_PATH, model_url=MODEL_URL)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global tokenizer, tokenizer_error
+    global tokenizer, tokenizer_error, training_metrics, active_max_len
     try:
         tokenizer = SentimentTokenizer.from_pickle(TOKENIZER_PATH, fallback_num_words=MAX_WORDS)
         tokenizer_error = None
@@ -85,7 +99,22 @@ async def lifespan(_: FastAPI):
         tokenizer = None
         tokenizer_error = str(exc)
 
-    model_manager.load()
+    status = model_manager.load()
+    if status.architecture and isinstance(status.architecture.get("max_len"), int):
+        active_max_len = status.architecture["max_len"]
+    else:
+        active_max_len = MAX_LEN
+
+    training_metrics = dict(DEFAULT_TRAINING_METRICS)
+    if METADATA_PATH.exists():
+        try:
+            loaded_meta = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded_meta, dict):
+                training_metrics.update(loaded_meta.get("training_metrics", loaded_meta))
+                if isinstance(loaded_meta.get("max_len"), int):
+                    active_max_len = loaded_meta["max_len"]
+        except Exception:
+            pass
     yield
 
 
@@ -193,17 +222,10 @@ def model_info() -> dict[str, Any]:
             ],
             "total_params": 738945,
         },
-        "training_metrics": {
-            "epochs": 5,
-            "batch_size": 64,
-            "val_accuracy": 0.8743,
-            "val_loss": 0.3278,
-            "train_split": 40000,
-            "test_split": 10000,
-        },
+        "training_metrics": training_metrics,
         "preprocessing": {
             "max_words": tokenizer.num_words if tokenizer else MAX_WORDS,
-            "max_len": MAX_LEN,
+            "max_len": active_max_len,
             "padding": "post",
             "truncating": "post",
             "oov_token": tokenizer.oov_token if tokenizer else "<OOV>",
@@ -229,7 +251,7 @@ def tokenize_review(payload: TextRequest) -> dict[str, Any]:
     if not text:
         raise HTTPException(status_code=422, detail="Please enter a non-empty review.")
 
-    inspection = tok.inspect(text, max_len=MAX_LEN)
+    inspection = tok.inspect(text, max_len=active_max_len)
     return {
         "total_tokens": inspection.total_tokens,
         "kept_count": inspection.kept_count,
@@ -255,7 +277,7 @@ def predict_review(payload: TextRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Please enter a non-empty review.")
 
     t0 = time.perf_counter()
-    inspection = tok.inspect(text, max_len=MAX_LEN)
+    inspection = tok.inspect(text, max_len=active_max_len)
     seq_arr = np.asarray([inspection.sequence], dtype=np.int32)
     prob = float(model_manager.predict(seq_arr)[0])
     latency_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -295,7 +317,7 @@ def predict_batch(payload: BatchRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Maximum 50 reviews per batch request.")
 
     t0 = time.perf_counter()
-    inspections = [tok.inspect(text, max_len=MAX_LEN) for text in cleaned]
+    inspections = [tok.inspect(text, max_len=active_max_len) for text in cleaned]
     seq_arr = np.asarray([ins.sequence for ins in inspections], dtype=np.int32)
     probs = model_manager.predict(seq_arr)
     latency_ms = round((time.perf_counter() - t0) * 1000, 2)
