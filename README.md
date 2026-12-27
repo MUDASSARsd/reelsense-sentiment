@@ -1,117 +1,81 @@
-# ReelSense — IMDB BiLSTM Sentiment Studio
+# ReelSense
 
-Full-stack FastAPI + vanilla web UI for your Keras **Bidirectional LSTM** IMDB movie review sentiment classifier, preconfigured for **single-service deployment on Render's free tier**.
+A movie review sentiment app built around a Bidirectional LSTM trained on the IMDB 50K dataset. You paste a review, get a Positive/Negative score, and see exactly which words made it into the model's 200-token window (and which ones got turned into `<OOV>`).
 
-## Why it deploys fast on Render Free Tier
+There is also a batch mode for scoring up to 50 reviews at once with CSV export.
 
-- **No heavy TensorFlow install required:** `tokenizer_loader.py` unpickles `tokenizer.pkl` safely in pure Python, and `model_engine.py` reads weights directly from `model.weights.h5` inside `sentiment_lstm_model.keras` to run the exact `Embedding → Bidirectional(LSTM) → Dense(sigmoid)` forward pass in **NumPy + `h5py`**.
-- **Low RAM & fast cold starts:** Runs comfortably inside Render's 512 MB free-tier memory limit with sub-second startup.
-- **Optional TensorFlow fallback:** If you ever need full Keras runtime (e.g., after changing the model architecture), uncomment `tensorflow-cpu` in `requirements.txt` and set `USE_TF=1` on Render.
+## Why there's no TensorFlow in `requirements.txt`
 
----
+The model was trained in Keras on Colab (`train_bilstm_v2.ipynb`), but installing full TensorFlow on Render's free tier (512 MB RAM) either runs out of memory on startup or takes forever to boot.
 
-## Project Structure
+Instead, `model_engine.py` reads the trained weights straight out of `model.weights.h5` inside `sentiment_lstm_model.keras` and runs the forward pass in NumPy. `tokenizer_loader.py` does the same for `tokenizer.pkl` with a restricted unpickler. That keeps the whole service under ~70 MB of RAM and starts up in a second or two.
 
-```text
-.
-├── app.py                     # FastAPI backend + static UI host
-├── tokenizer_loader.py        # Pure-Python Keras Tokenizer loader & inspector
-├── model_engine.py            # Pure-NumPy .keras BiLSTM engine (+ optional TF fallback)
-├── tokenizer.pkl              # Your fitted IMDB tokenizer (present)
-├── sentiment_lstm_model.keras # Export from Colab & place here (needed for predictions)
-├── static/
-│   ├── index.html             # Single-page UI (Analyze, Batch Studio, History)
-│   ├── styles.css             # Dark/light cinema-editorial theme
-│   └── app.js                 # Frontend controller
-├── requirements.txt           # Lightweight runtime dependencies
-└── render.yaml                # Render Blueprint config
-```
+I also stripped the unused Adam optimizer state out of the saved `.keras` archive, which brought the model file down from 31.95 MB to 9.85 MB with identical predictions.
 
----
+## Model details (v2)
 
-## 1. Export the missing model file from Colab
+Trained on the [IMDB 50K Movie Reviews](https://www.kaggle.com/datasets/lakshmi25npathi/imdb-dataset-of-50k-movie-reviews) dataset (40K train + 8.3K short/negation clauses extracted from the training split, 10K untouched test split).
 
-`tokenizer.pkl` is already in this folder, and `sentiment_lstm_model.keras` still needs to be placed here for live predictions.
+- Architecture: `Embedding(20000, 128, mask_zero=True)` → `SpatialDropout1D(0.2)` → `Bidirectional(LSTM(64, dropout=0.2))` → `Dropout(0.5)` → `Dense(1, sigmoid)`
+- Parameters: 2,658,945
+- Sequence length: 200 tokens (post-padded, post-truncated)
+- Test accuracy: **87.77%** (`val_loss: 0.2909`, best epoch: 2 of 4 with early stopping)
 
-In your Colab notebook right after running the save cell:
+### What changed from v1 to v2
 
-```python
-from google.colab import files
-files.download("sentiment_lstm_model.keras")
-```
+| | v1 | v2 |
+|---|---|---|
+| Vocab cap | 5,000 | 20,000 |
+| `mask_zero` on Embedding | `False` | `True` |
+| HTML `<br />` cleanup | No | Yes |
+| Val accuracy | 87.43% | 87.77% |
+| Val loss | 0.3278 | 0.2909 |
 
-Move the downloaded `sentiment_lstm_model.keras` into this project root folder (next to `app.py` and `tokenizer.pkl`).
+### Known limitations
 
-> **Alternative:** Host `sentiment_lstm_model.keras` on a GitHub Release or Hugging Face repo and set the `MODEL_URL` environment variable on Render — the backend downloads it automatically on startup.
+Short negated sentences are still hit-or-miss because this is a small BiLSTM trained from scratch with no pretrained embeddings. For example, `"not disappointed, actually loved it"` scores strongly positive (0.86), while `"movie is not bad"` still leans negative (0.32) and `"not worth my time at all"` flips positive (0.66). It works much better on normal-length reviews (15+ words) where there is enough context.
 
----
+## Running locally
 
-## 2. Run Locally
+Requires Python 3.11+.
 
 ```bash
 pip install -r requirements.txt
 uvicorn app:app --reload --port 8000
 ```
 
-Then open:
-- **App UI:** http://localhost:8000
-- **Interactive API Docs:** http://localhost:8000/docs
-- **Health Check:** http://localhost:8000/api/health
+- Web UI: `http://localhost:8000`
+- OpenAPI docs: `http://localhost:8000/docs`
+- Health check: `http://localhost:8000/api/health`
 
-> Even before `sentiment_lstm_model.keras` is added, the app boots cleanly and **Token Inspection** works immediately using `tokenizer.pkl`. Once the `.keras` file is placed in the root folder, restart the server and predictions turn on automatically.
+## API
 
----
+- `GET /api/health` — load status for the tokenizer and model
+- `GET /api/model-info` — architecture, metrics from `model_metadata.json`, and sample reviews
+- `POST /api/tokenize` — returns the encoded token list without running inference (`{"text": "..."}`)
+- `POST /api/predict` — sentiment prediction + token breakdown (`{"text": "..."}`)
+- `POST /api/batch` — score up to 50 reviews in one call (`{"reviews": ["..."]}`)
 
-## 3. Security Warning Before Pushing to GitHub
+## Project layout
 
-Your `Untitled8.ipynb` currently contains a hardcoded Kaggle API token in cell 3 (`KGAT_...`).
-- `.gitignore` excludes `Untitled8.ipynb` so `git add .` won't accidentally push it.
-- You should still **revoke/rotate that Kaggle token** in your Kaggle account settings and strip it from the notebook if you ever plan to share it.
+```text
+app.py                      FastAPI server and static file host
+model_engine.py             NumPy BiLSTM loader/inference (optional TF fallback via USE_TF=1)
+tokenizer_loader.py         Pure-Python Keras Tokenizer loader and inspector
+sentiment_lstm_model.keras  Trained v2 weights (optimizer state stripped)
+tokenizer.pkl               Fitted tokenizer (20K vocab cap)
+model_metadata.json         Eval metrics shown in the UI
+train_bilstm_v2.ipynb       Colab notebook used to train v2
+static/                     HTML, CSS, and vanilla JS frontend
+requirements.txt            Runtime dependencies
+render.yaml                 Render deployment config
+```
 
----
+## Deploying on Render
 
-## 4. Deploy Live on Render
+This repo includes `render.yaml`, so you can deploy it directly as a Render Blueprint:
 
-1. Create a new GitHub repository and push this project (with `sentiment_lstm_model.keras` and `tokenizer.pkl` included):
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial ReelSense sentiment app"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<your-repo>.git
-   git push -u origin main
-   ```
-2. Go to [render.com](https://render.com) and sign in.
-3. **Option A — Blueprint (Recommended):**
-   - Click **New → Blueprint**, connect your GitHub repo, and Render reads `render.yaml` automatically.
-   - Click **Apply**.
-4. **Option B — Manual Web Service:**
-   - Click **New → Web Service**, select your repo, and use:
-     - **Runtime:** `Python 3`
-     - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-     - **Start Command:** `uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1`
-     - **Health Check Path:** `/api/health`
-     - **Environment Variable:** `PYTHON_VERSION` = `3.11.11`
-5. Once live, open your `https://<service-name>.onrender.com` URL!
+1. Open [render.com/deploy?repo=https://github.com/MUDASSARsd/reelsense-sentiment](https://render.com/deploy?repo=https://github.com/MUDASSARsd/reelsense-sentiment)
+2. Give the Blueprint a name and click **Apply**
 
----
-
-## Upgrading to Model v2 (Fixes Short Reviews & Negation)
-
-The backend already supports **`mask_zero=True`**, **`SpatialDropout1D`**, dynamic vocabulary sizes, and optional **`model_metadata.json`** telemetry.
-
-1. Open [train_bilstm_v2.ipynb](train_bilstm_v2.ipynb) in Google Colab (**Runtime → Change runtime type → T4 GPU**) and click **Run all**.
-2. Replace `sentiment_lstm_model.keras` and `tokenizer.pkl` in this repo with the 3 downloaded files (and add `model_metadata.json`).
-3. Commit and push to `main` — Render redeploys automatically and the UI updates its accuracy, vocab cap, and parameter count automatically.
-
----
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/health` | Service, tokenizer, and model load status |
-| `GET` | `/api/model-info` | Architecture specs, training metrics, and sample reviews |
-| `POST` | `/api/tokenize` | Tokenizes text with `tokenizer.pkl` (`{"text": "..."}`) |
-| `POST` | `/api/predict` | Single-review sentiment prediction + token breakdown |
-| `POST` | `/api/batch` | Batch prediction for up to 50 reviews (`{"reviews": ["..."]}`) |
+Free-tier services go to sleep after ~15 minutes of inactivity, so the first request after sitting idle takes around 30–60 seconds to wake back up.
