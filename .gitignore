@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Ignore notebook locally because it contains a hardcoded Kaggle API token.
+# Remove the token and rotate it on Kaggle before ever committing it to GitHub.
+Untitled8.ipynb

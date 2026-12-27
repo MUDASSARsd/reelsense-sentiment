@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReelSense — IMDB Sentiment Studio</title>
+  <meta name="description" content="Bidirectional LSTM movie review sentiment analyzer with live tokenization inspection." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M7 4v16M17 4v16M2 9h5M17 9h5M2 15h5M17 15h5" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">ReelSense</h1>
+          <p class="brand-subtitle">IMDB BiLSTM Sentiment Studio</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="status-pill" class="status-pill status-loading" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="status-text">Connecting…</span>
+        </div>
+
+        <a href="/docs" target="_blank" rel="noopener noreferrer" class="icon-link" title="OpenAPI Documentation">
+          API Docs
+        </a>
+
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle theme">
+          <svg id="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg id="icon-moon" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Missing Model Setup Banner -->
+    <section id="model-banner" class="setup-banner hidden" role="alert">
+      <div class="setup-banner-icon" aria-hidden="true">!</div>
+      <div class="setup-banner-body">
+        <strong>Model weights not found yet (<code>sentiment_lstm_model.keras</code>)</strong>
+        <p id="model-banner-detail">
+          <code>tokenizer.pkl</code> is loaded and live tokenization inspection works right now.
+          To enable sentiment predictions, export <code>sentiment_lstm_model.keras</code> from your Colab notebook
+          and place it in the project root (or set the <code>MODEL_URL</code> environment variable on Render).
+        </p>
+      </div>
+    </section>
+
+    <!-- Model Telemetry Strip -->
+    <section class="metrics-strip" aria-label="Model specifications">
+      <div class="metric-card">
+        <span class="metric-label">Validation Accuracy</span>
+        <span class="metric-value" id="metric-acc">87.43%</span>
+        <span class="metric-meta">IMDB 50K · 5 epochs</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Architecture</span>
+        <span class="metric-value" id="metric-arch">BiLSTM</span>
+        <span class="metric-meta" id="metric-params">738,945 parameters</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Vocabulary Cap</span>
+        <span class="metric-value" id="metric-vocab">5,000</span>
+        <span class="metric-meta" id="metric-vocab-total">Loading index…</span>
+      </div>
+      <div class="metric-card">
+        <span class="metric-label">Sequence Window</span>
+        <span class="metric-value" id="metric-maxlen">200</span>
+        <span class="metric-meta">Post-pad · Post-truncate</span>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist" aria-label="Workspace views">
+      <button class="tab active" role="tab" aria-selected="true" aria-controls="panel-single" data-tab="single" type="button">
+        Analyze Review
+      </button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="panel-batch" data-tab="batch" type="button">
+        Batch Studio
+      </button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="panel-history" data-tab="history" type="button">
+        History <span id="history-count" class="tab-badge">0</span>
+      </button>
+    </nav>
+
+    <main>
+      <!-- Single Review Panel -->
+      <section id="panel-single" class="tab-panel active" role="tabpanel">
+        <div class="studio-grid">
+          <!-- Input Column -->
+          <div class="card composer-card">
+            <div class="card-header">
+              <h2>Movie Review</h2>
+              <span class="hint-kbd">Ctrl + Enter</span>
+            </div>
+
+            <div class="textarea-wrap">
+              <textarea
+                id="review-input"
+                rows="8"
+                maxlength="10000"
+                placeholder="Paste or type a movie review to analyze its sentiment and inspect how the tokenizer encodes it…"
+              ></textarea>
+            </div>
+
+            <div class="composer-meta">
+              <div class="token-bar-wrap">
+                <div class="token-bar-track">
+                  <div id="input-token-bar" class="token-bar-fill"></div>
+                </div>
+                <span id="input-counts" class="mono-sm">0 words · 0 / 200 window</span>
+              </div>
+              <button id="clear-btn" class="text-btn" type="button">Clear</button>
+            </div>
+
+            <div class="samples-section">
+              <span class="samples-label">Try a sample</span>
+              <div id="sample-chips" class="sample-chips"></div>
+            </div>
+
+            <div class="action-row">
+              <button id="predict-btn" class="btn btn-primary" type="button">
+                <span class="btn-label">Analyze Sentiment</span>
+                <span class="btn-spinner hidden" aria-hidden="true"></span>
+              </button>
+              <button id="tokenize-btn" class="btn btn-secondary" type="button">
+                Inspect Tokens
+              </button>
+            </div>
+
+            <div id="single-error" class="inline-error hidden" role="alert"></div>
+          </div>
+
+          <!-- Output Column -->
+          <div class="output-stack">
+            <!-- Verdict Card -->
+            <div class="card verdict-card">
+              <div class="card-header">
+                <h2>Prediction Verdict</h2>
+                <span id="verdict-meta" class="mono-sm"></span>
+              </div>
+
+              <div id="verdict-empty" class="empty-state">
+                <div class="empty-icon" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20v-6M6 20V10M18 20V4" />
+                  </svg>
+                </div>
+                <p>Enter a review and run <strong>Analyze Sentiment</strong> to see the predicted class, sigmoid probability, and confidence tier.</p>
+              </div>
+
+              <div id="verdict-result" class="verdict-content hidden">
+                <div class="verdict-top">
+                  <div class="verdict-gauge-wrap">
+                    <svg class="gauge-svg" viewBox="0 0 120 120" aria-hidden="true">
+                      <circle class="gauge-track" cx="60" cy="60" r="50" />
+                      <circle id="gauge-arc" class="gauge-arc" cx="60" cy="60" r="50" />
+                    </svg>
+                    <div class="gauge-center">
+                      <span id="gauge-pct" class="gauge-pct">0%</span>
+                      <span class="gauge-sub">confidence</span>
+                    </div>
+                  </div>
+
+                  <div class="verdict-summary">
+                    <span id="verdict-badge" class="verdict-badge">Positive</span>
+                    <div id="verdict-tier" class="verdict-tier">High confidence</div>
+                    <div class="verdict-score-line">
+                      Raw sigmoid <code>p</code> = <strong id="verdict-raw" class="mono">0.0000</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="prob-breakdown">
+                  <div class="prob-labels">
+                    <span class="prob-neg">Negative <strong id="prob-neg-pct">0%</strong></span>
+                    <span class="prob-pos">Positive <strong id="prob-pos-pct">0%</strong></span>
+                  </div>
+                  <div class="prob-track">
+                    <div id="prob-neg-bar" class="prob-fill-neg"></div>
+                    <div id="prob-pos-bar" class="prob-fill-pos"></div>
+                    <div class="prob-midline" title="Decision threshold (0.50)"></div>
+                  </div>
+                  <div class="prob-caption">Threshold 0.50 · &ge; 0.50 Positive, &lt; 0.50 Negative</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Token Inspector Card -->
+            <div class="card token-card">
+              <div class="card-header">
+                <h2>Tokenization Window</h2>
+                <span id="token-stats" class="mono-sm">Max 200 tokens</span>
+              </div>
+
+              <div id="token-empty" class="empty-compact">
+                Shows the exact words kept by <code>tokenizer.pkl</code> after lowercasing, punctuation filtering, and top-5,000 vocabulary mapping.
+              </div>
+
+              <div id="token-content" class="hidden">
+                <div class="token-summary-row">
+                  <span class="chip-stat"><strong id="stat-kept">0</strong> kept</span>
+                  <span class="chip-stat chip-stat-vocab"><strong id="stat-vocab">0</strong> in vocab</span>
+                  <span class="chip-stat chip-stat-oov"><strong id="stat-oov">0</strong> &lt;OOV&gt;</span>
+                  <span class="chip-stat"><strong id="stat-cov">0%</strong> coverage</span>
+                  <span id="stat-trunc-pill" class="chip-stat chip-stat-warn hidden">
+                    <strong id="stat-trunc">0</strong> truncated
+                  </span>
+                </div>
+
+                <div id="token-stream" class="token-stream" aria-label="Encoded tokens"></div>
+
+                <div class="token-legend">
+                  <span><i class="legend-dot dot-vocab"></i> Known word (ID 2–4,999)</span>
+                  <span><i class="legend-dot dot-oov"></i> Out-of-vocabulary (&lt;OOV&gt;, ID 1)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Batch Studio Panel -->
+      <section id="panel-batch" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Batch Review Analyzer</h2>
+            <span class="mono-sm">Up to 50 reviews · One per line</span>
+          </div>
+
+          <textarea
+            id="batch-input"
+            rows="7"
+            placeholder="Paste one movie review per line…&#10;This movie had great acting and a gripping story.&#10;Complete waste of two hours, terrible pacing."
+          ></textarea>
+
+          <div class="action-row action-row-between">
+            <div class="btn-group">
+              <button id="batch-run-btn" class="btn btn-primary" type="button">
+                <span class="btn-label">Run Batch Analysis</span>
+                <span class="btn-spinner hidden" aria-hidden="true"></span>
+              </button>
+              <button id="batch-load-samples" class="btn btn-secondary" type="button">
+                Load Samples
+              </button>
+            </div>
+            <button id="batch-export-btn" class="btn btn-ghost hidden" type="button">
+              Export CSV
+            </button>
+          </div>
+
+          <div id="batch-error" class="inline-error hidden" role="alert"></div>
+        </div>
+
+        <div id="batch-results-wrap" class="batch-results hidden">
+          <div class="card batch-summary-card">
+            <div class="batch-kpis">
+              <div>
+                <span class="metric-label">Total</span>
+                <strong id="batch-total" class="kpi-val">0</strong>
+              </div>
+              <div>
+                <span class="metric-label">Positive</span>
+                <strong id="batch-pos" class="kpi-val text-pos">0</strong>
+              </div>
+              <div>
+                <span class="metric-label">Negative</span>
+                <strong id="batch-neg" class="kpi-val text-neg">0</strong>
+              </div>
+              <div>
+                <span class="metric-label">Avg Score</span>
+                <strong id="batch-avg" class="kpi-val">0.000</strong>
+              </div>
+              <div>
+                <span class="metric-label">Latency</span>
+                <strong id="batch-lat" class="kpi-val">0 ms</strong>
+              </div>
+            </div>
+            <div class="prob-track batch-dist-track">
+              <div id="batch-pos-bar" class="prob-fill-pos"></div>
+              <div id="batch-neg-bar" class="prob-fill-neg"></div>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-scroll">
+              <table class="results-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Review</th>
+                    <th>Verdict</th>
+                    <th>Score (p)</th>
+                    <th>Tokens</th>
+                  </tr>
+                </thead>
+                <tbody id="batch-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- History Panel -->
+      <section id="panel-history" class="tab-panel" role="tabpanel">
+        <div class="card">
+          <div class="card-header">
+            <h2>Recent Predictions</h2>
+            <button id="history-clear-btn" class="text-btn" type="button">Clear History</button>
+          </div>
+          <div id="history-empty" class="empty-state">
+            <p>Predictions you run in this browser are saved locally here so you can compare reviews.</p>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>ReelSense · Keras BiLSTM + FastAPI</span>
+      <span class="footer-links">
+        <a href="/api/health" target="_blank" rel="noopener noreferrer">Health JSON</a>
+        <span>·</span>
+        <a href="/api/model-info" target="_blank" rel="noopener noreferrer">Model Info</a>
+      </span>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
