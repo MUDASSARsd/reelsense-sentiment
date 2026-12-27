@@ -1,11 +1,4 @@
-"""FastAPI backend & static UI host for IMDB BiLSTM Sentiment Analysis.
-
-Designed for single-service deployment on Render (free tier friendly):
-- Serves the web UI from `./static` at `/`
-- Exposes REST endpoints under `/api/*`
-- Loads `tokenizer.pkl` in pure Python and `.keras` weights via NumPy (with
-  optional TensorFlow fallback)
-"""
+"""FastAPI backend and static UI host for ReelSense IMDB sentiment analysis."""
 
 from __future__ import annotations
 
@@ -34,15 +27,15 @@ TOKENIZER_PATH = Path(os.getenv("TOKENIZER_PATH", str(BASE_DIR / "tokenizer.pkl"
 METADATA_PATH = Path(os.getenv("METADATA_PATH", str(BASE_DIR / "model_metadata.json")))
 MODEL_URL = os.getenv("MODEL_URL", "").strip() or None
 MAX_LEN = int(os.getenv("MAX_LEN", "200"))
-MAX_WORDS = int(os.getenv("MAX_WORDS", "5000"))
+MAX_WORDS = int(os.getenv("MAX_WORDS", "20000"))
 
 DEFAULT_TRAINING_METRICS = {
-    "version": "v1",
-    "epochs": 5,
+    "version": "v2",
+    "epochs": 4,
     "batch_size": 64,
-    "val_accuracy": 0.8743,
-    "val_loss": 0.3278,
-    "train_split": 40000,
+    "val_accuracy": 0.8777,
+    "val_loss": 0.2909,
+    "train_split": 48300,
     "test_split": 10000,
 }
 
@@ -215,12 +208,13 @@ def model_info() -> dict[str, Any]:
         "architecture": model_status.architecture
         or {
             "layers": [
-                f"Embedding(input_dim={MAX_WORDS}, output_dim=128)",
+                f"Embedding(input_dim={MAX_WORDS}, output_dim=128, mask_zero=True)",
+                "SpatialDropout1D(0.2)",
                 "Bidirectional(LSTM(64, dropout=0.2))",
                 "Dropout(0.5)",
                 "Dense(1, activation='sigmoid')",
             ],
-            "total_params": 738945,
+            "total_params": 2658945,
         },
         "training_metrics": training_metrics,
         "preprocessing": {

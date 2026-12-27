@@ -18,8 +18,4 @@ services:
       - key: MAX_LEN
         value: "200"
       - key: MAX_WORDS
-        value: "5000"
-      # Optional: if you host sentiment_lstm_model.keras externally (e.g. GitHub Release or Hugging Face),
-      # set MODEL_URL in the Render dashboard and the server will download it on boot.
-      # - key: MODEL_URL
-      #   sync: false
+        value: "20000"

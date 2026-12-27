@@ -91,8 +91,8 @@ class NumpyBiLSTMModel:
         h = np.zeros((batch_size, units), dtype=np.float32)
         c = np.zeros((batch_size, units), dtype=np.float32)
 
-        # Precompute input projection across all timesteps in one BLAS call
-        x_proj = x @ kernel + bias  # (batch, seq_len, 4 * units)
+        # Precompute input projection across timesteps
+        x_proj = x @ kernel + bias
 
         steps = range(seq_len - 1, -1, -1) if reverse else range(seq_len)
         for t in steps:
@@ -122,7 +122,7 @@ class NumpyBiLSTMModel:
         seqs = np.clip(seqs, 0, vocab_size - 1)
         mask = (seqs != 0) if self.mask_zero else None
 
-        emb = self.embedding[seqs]  # (batch, seq_len, emb_dim)
+        emb = self.embedding[seqs]
         h_fwd = self._run_lstm(emb, *self.fwd, reverse=False, mask=mask)
         h_bwd = self._run_lstm(emb, *self.bwd, reverse=True, mask=mask)
 
@@ -162,7 +162,6 @@ class NumpyBiLSTMModel:
             config = json.loads(zf.read("config.json").decode("utf-8"))
             weights_bytes = zf.read("model.weights.h5")
 
-        # Validate expected Sequential layers (SpatialDropout1D/Dropout are identity at inference)
         layers = config.get("config", {}).get("layers", [])
         input_max_len: int | None = None
         for layer in layers:
@@ -293,14 +292,12 @@ def _extract_lstm_triplet(items: list[tuple[str, np.ndarray]], label: str) -> tu
                 kernel = arr
 
     if (kernel is None or recurrent_kernel is None) and len(two_d) >= 2:
-        # Check unambiguous shape match first (for our model: kernel=(128,256), recurrent=(64,256))
         square_ish = [pair for pair in two_d if pair[1].shape[0] * 4 == pair[1].shape[1]]
         non_square = [pair for pair in two_d if pair[1].shape[0] * 4 != pair[1].shape[1]]
         if len(square_ish) == 1 and len(non_square) == 1:
             recurrent_kernel = square_ish[0][1]
             kernel = non_square[0][1]
         else:
-            # Keras 3 stores LSTM cell vars in order: vars/0=kernel, vars/1=recurrent_kernel, vars/2=bias
             sorted_2d = sorted(two_d, key=lambda pair: pair[0])
             kernel = sorted_2d[0][1]
             recurrent_kernel = sorted_2d[1][1]
@@ -323,7 +320,6 @@ def _find_bidirectional_lstm_weights(
     bwd = [(n, a) for n, a in arrays if "bidirectional" in n and "backward" in n]
 
     if not fwd or not bwd:
-        # Alternate Keras 3 layout: layers/bidirectional/vars/0..5
         bi_all = sorted(
             [(n, a) for n, a in arrays if "bidirectional" in n],
             key=lambda pair: pair[0],

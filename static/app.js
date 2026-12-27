@@ -1,4 +1,3 @@
-/* ReelSense — Frontend Controller */
 (() => {
   const HISTORY_KEY = "reelsense_history_v1";
   const THEME_KEY = "reelsense_theme";
@@ -12,7 +11,6 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // Theme setup
   function initTheme() {
     const saved = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(saved);
@@ -30,7 +28,6 @@
     $("icon-moon").classList.toggle("hidden", isDark);
   }
 
-  // Tabs
   function initTabs() {
     const tabs = document.querySelectorAll(".tab");
     tabs.forEach((tab) => {
@@ -53,7 +50,6 @@
     if (btn) btn.click();
   }
 
-  // Input telemetry
   function countWords(text) {
     const cleaned = text.trim();
     if (!cleaned) return 0;
@@ -70,7 +66,6 @@
     $("input-counts").textContent = `${words} word${words === 1 ? "" : "s"} · ${Math.min(words, maxLen)} / ${maxLen} window`;
   }
 
-  // Status & model info
   async function loadModelInfo() {
     const pill = $("status-pill");
     const statusText = $("status-text");
@@ -149,7 +144,6 @@
     });
   }
 
-  // Helpers
   function setButtonLoading(btnId, loading) {
     const btn = $(btnId);
     btn.disabled = loading;
@@ -236,7 +230,6 @@
     stream.appendChild(frag);
   }
 
-  // API actions
   async function runPredict() {
     const text = $("review-input").value.trim();
     if (!text) {
@@ -256,7 +249,6 @@
       const body = await res.json();
       if (!res.ok) {
         if (res.status === 503) {
-          // Still show live tokenization so user sees real feedback
           await runTokenize({ silentError: true });
         }
         throw new Error(body.detail || `Request failed (${res.status})`);
@@ -405,7 +397,6 @@
     URL.revokeObjectURL(url);
   }
 
-  // History
   function readHistory() {
     try {
       const raw = localStorage.getItem(HISTORY_KEY);
@@ -429,7 +420,6 @@
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(trimmed));
     } catch {
-      // ignore storage quota errors
     }
     renderHistory();
   }
@@ -483,7 +473,6 @@
     container.appendChild(frag);
   }
 
-  // Event bindings
   function bindEvents() {
     $("review-input").addEventListener("input", updateInputCounts);
     $("review-input").addEventListener("keydown", (e) => {
@@ -523,7 +512,6 @@
     });
   }
 
-  // Boot
   initTheme();
   initTabs();
   bindEvents();

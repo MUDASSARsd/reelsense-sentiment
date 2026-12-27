@@ -1,12 +1,5 @@
-# Lightweight Render free-tier friendly dependencies.
-# Uses pure-Python tokenizer loading + pure-NumPy BiLSTM inference from `.keras`
-# archives (no TensorFlow install required — keeps RAM < 70 MB and builds in ~20s).
 fastapi>=0.115,<1.0
 uvicorn[standard]>=0.30,<1.0
 pydantic>=2.7,<3.0
 numpy>=1.26,<3.0
 h5py>=3.11,<4.0
-
-# Optional: uncomment ONLY if you want to force full TensorFlow runtime (USE_TF=1)
-# and you are on a Render instance with >= 1 GB RAM.
-# tensorflow-cpu>=2.17,<2.20

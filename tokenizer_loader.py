@@ -77,7 +77,6 @@ class SentimentTokenizer:
         self.document_count = document_count
         self.oov_index = word_index.get(oov_token) if oov_token else None
 
-        # Precompile regex matching Keras `text_to_word_sequence`
         escaped = re.escape(self.filters)
         self._translate_table = str.maketrans(self.filters, self.split * len(self.filters))
         self._has_filters = bool(escaped)

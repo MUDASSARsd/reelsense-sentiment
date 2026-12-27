@@ -65,21 +65,21 @@
       </div>
     </section>
 
-    <!-- Model Telemetry Strip -->
+    <!-- Model Telemetry -->
     <section class="metrics-strip" aria-label="Model specifications">
       <div class="metric-card">
         <span class="metric-label">Validation Accuracy</span>
-        <span class="metric-value" id="metric-acc">87.43%</span>
-        <span class="metric-meta">IMDB 50K · 5 epochs</span>
+        <span class="metric-value" id="metric-acc">87.77%</span>
+        <span class="metric-meta">IMDB 50K · v2</span>
       </div>
       <div class="metric-card">
         <span class="metric-label">Architecture</span>
         <span class="metric-value" id="metric-arch">BiLSTM</span>
-        <span class="metric-meta" id="metric-params">738,945 parameters</span>
+        <span class="metric-meta" id="metric-params">2,658,945 parameters</span>
       </div>
       <div class="metric-card">
         <span class="metric-label">Vocabulary Cap</span>
-        <span class="metric-value" id="metric-vocab">5,000</span>
+        <span class="metric-value" id="metric-vocab">20,000</span>
         <span class="metric-meta" id="metric-vocab-total">Loading index…</span>
       </div>
       <div class="metric-card">
@@ -213,7 +213,7 @@
               </div>
 
               <div id="token-empty" class="empty-compact">
-                Shows the exact words kept by <code>tokenizer.pkl</code> after lowercasing, punctuation filtering, and top-5,000 vocabulary mapping.
+                Shows the exact words kept by <code>tokenizer.pkl</code> after lowercasing, punctuation filtering, and top-vocabulary mapping.
               </div>
 
               <div id="token-content" class="hidden">
@@ -230,7 +230,7 @@
                 <div id="token-stream" class="token-stream" aria-label="Encoded tokens"></div>
 
                 <div class="token-legend">
-                  <span><i class="legend-dot dot-vocab"></i> Known word (ID 2–4,999)</span>
+                  <span><i class="legend-dot dot-vocab"></i> Known word (in vocab)</span>
                   <span><i class="legend-dot dot-oov"></i> Out-of-vocabulary (&lt;OOV&gt;, ID 1)</span>
                 </div>
               </div>

@@ -1,0 +1,14 @@
+{
+  "version": "v2",
+  "max_len": 200,
+  "training_metrics": {
+    "version": "v2",
+    "epochs": 4,
+    "best_epoch": 2,
+    "batch_size": 64,
+    "val_accuracy": 0.8777,
+    "val_loss": 0.2909,
+    "train_split": 48300,
+    "test_split": 10000
+  }
+}
