@@ -24,9 +24,7 @@ Full-stack FastAPI + vanilla web UI for your Keras **Bidirectional LSTM** IMDB m
 │   ├── styles.css             # Dark/light cinema-editorial theme
 │   └── app.js                 # Frontend controller
 ├── requirements.txt           # Lightweight runtime dependencies
-├── render.yaml                # Render Blueprint config
-├── Procfile                   # Fallback start command
-└── .python-version            # Pins Python 3.11.11 for Render
+└── render.yaml                # Render Blueprint config
 ```
 
 ---
